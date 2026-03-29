@@ -1,11 +1,9 @@
 # producer-consumer
 
-Producer-consumer problem simulation.
-
-Zero dependencies. Python 3.8+.
+Producer-consumer with bounded buffer. Single-file Python CLI, zero dependencies.
 
 ## Usage
 
 ```bash
-python3 producer_consumer.py --help
+python3 producer_consumer.py
 ```

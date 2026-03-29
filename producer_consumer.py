@@ -1,25 +1,48 @@
 #!/usr/bin/env python3
-"""producer_consumer - Classic synchronization problem."""
-import sys, threading, time, random, queue
-def simulate(buffer_size=5, n_producers=2, n_consumers=2, items=10):
-    buf=queue.Queue(maxsize=buffer_size); produced=[0]; consumed=[0]; lock=threading.Lock()
-    def producer(pid):
-        for i in range(items):
-            item=f"P{pid}-{i}"; buf.put(item, timeout=5)
-            with lock: produced[0]+=1; print(f"  Producer {pid} put: {item} (buf: {buf.qsize()}/{buffer_size})")
-            time.sleep(random.uniform(0.01,0.05))
+"""Producer-consumer — bounded buffer with semaphores."""
+import threading, time, random, sys
+
+class BoundedBuffer:
+    def __init__(self, size):
+        self.buffer = []; self.size = size
+        self.mutex = threading.Lock()
+        self.empty = threading.Semaphore(size)
+        self.full = threading.Semaphore(0)
+        self.stats = {"produced": 0, "consumed": 0}
+    def produce(self, item):
+        self.empty.acquire()
+        with self.mutex:
+            self.buffer.append(item)
+            self.stats["produced"] += 1
+        self.full.release()
+    def consume(self):
+        self.full.acquire()
+        with self.mutex:
+            item = self.buffer.pop(0)
+            self.stats["consumed"] += 1
+        self.empty.release()
+        return item
+
+if __name__ == "__main__":
+    buf = BoundedBuffer(5)
+    done = threading.Event()
+    def producer(pid, n):
+        for i in range(n):
+            buf.produce(f"P{pid}-{i}")
+            time.sleep(random.uniform(0.01, 0.05))
+        if pid == 0: done.set()
     def consumer(cid):
-        while True:
+        while not done.is_set() or buf.buffer:
             try:
-                item=buf.get(timeout=1)
-                with lock: consumed[0]+=1; print(f"  Consumer {cid} got: {item} (buf: {buf.qsize()}/{buffer_size})")
-                time.sleep(random.uniform(0.01,0.05)); buf.task_done()
-            except queue.Empty:
-                if produced[0]>=n_producers*items: break
-    threads=[]
-    for i in range(n_producers): t=threading.Thread(target=producer,args=(i,)); threads.append(t); t.start()
-    for i in range(n_consumers): t=threading.Thread(target=consumer,args=(i,)); threads.append(t); t.start()
-    for t in threads: t.join(timeout=30)
-    print(f"\nProduced: {produced[0]}, Consumed: {consumed[0]}")
-if __name__=="__main__":
-    simulate()
+                buf.full.acquire(timeout=0.2)
+                with buf.mutex:
+                    if buf.buffer: item = buf.buffer.pop(0); buf.stats["consumed"] += 1
+                buf.empty.release()
+            except: pass
+    threads = []
+    for i in range(3): threads.append(threading.Thread(target=producer, args=(i, 10)))
+    for i in range(2): threads.append(threading.Thread(target=consumer, args=(i,)))
+    for t in threads: t.start()
+    for t in threads: t.join(timeout=5)
+    print(f"Produced: {buf.stats['produced']}, Consumed: {buf.stats['consumed']}")
+    print(f"Buffer remaining: {len(buf.buffer)}")
